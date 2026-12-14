@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Invoice Intake · live demo</title>
+<meta name="description" content="Supplier invoices from email and Google Drive are read by AI, checked for maths and duplicates, and posted as draft bills to Xero or QuickBooks.">
+<style>
+<meta name="description" content="Emails, web forms and WhatsApp messages are read, scored and filed automatically, so hot leads get an answer in minutes and spam never reaches the team.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f7f9,#0c0f13);--ink:light-dark(#0f172a,#e8ecf1);--mute:light-dark(#5b6576,#98a2b3);--card:light-dark(#ffffff,#151a21);--line:light-dark(#e3e7ed,#262d37);--soft:light-dark(#f1f4f8,#1c222b);--wa:light-dark(#efeae2,#0b141a);--me:light-dark(#d9fdd3,#005c4b);--bot:light-dark(#fff,#202c33)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.wrap{max-width:1180px;margin:0 auto;padding:0 20px}
+.top{border-bottom:1px solid var(--line);background:var(--card)}
+.top .wrap{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:60px;flex-wrap:wrap}
+.brand{font-weight:600;text-decoration:none;display:flex;gap:10px;align-items:center}
+.brand i{width:28px;height:28px;border-radius:8px;background:var(--acc);display:grid;place-items:center;color:#fff;font-style:normal;font-size:15px}
+.links{display:flex;gap:6px;flex-wrap:wrap}.links a{font-size:14px;text-decoration:none;color:var(--mute);padding:8px 10px;border-radius:8px}.links a:hover{background:var(--soft);color:var(--ink)}
+.links a.gh{color:var(--ink);border:1px solid var(--line)}
+.hero{padding-top:44px;padding-bottom:18px}
+.eyebrow{font-size:13px;font-weight:600;color:var(--acc);text-transform:uppercase;letter-spacing:.06em;margin:0 0 8px}
+.hero h1{font-size:clamp(30px,4.6vw,46px);line-height:1.08;letter-spacing:-.02em;margin:0 0 12px;max-width:22ch}
+.hero p.lede{font-size:18px;color:var(--mute);max-width:62ch;margin:0 0 18px}
+.flow{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;margin:0}
+.flow li{font-size:14px;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 12px}
+.flow li b{color:var(--acc);margin-right:6px}
+.try{font-size:14px;color:var(--mute);margin:18px 0 10px}
+main.wrap{padding-bottom:24px}
+.feat{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;padding:22px 0 10px}
+.feat div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.feat b{display:block;margin-bottom:4px}
+.feat p{margin:0;color:var(--mute);font-size:15px}
+footer{border-top:1px solid var(--line);margin-top:28px}
+footer .wrap{padding:18px 20px 36px;font-size:14px;color:var(--mute);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+
+:root{--acc:#4f46e5}
+
+*{box-sizing:border-box;min-width:0}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}
+a{color:inherit}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:8px 12px;min-height:44px}
+button:focus-visible,input:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+.grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+h2{font-size:26px;line-height:1.1;margin:0 0 6px;font-weight:600}
+h3{font-size:15px;margin:16px 0 6px;font-weight:600}
+h3:first-child{margin-top:0}
+.mute{color:var(--mute)}
+small{display:block;font-size:12px;color:var(--mute);margin-top:4px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chips button{font-size:14px;border-radius:999px;padding:6px 12px}
+ul.plain{list-style:none;margin:0;padding:0;font-size:14px}ul.plain li{padding:6px 0;border-bottom:1px solid var(--line)}
+ol.steps{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+ol.steps li{font-size:13px;padding:5px 10px;border-radius:999px;background:var(--soft);border:1px solid var(--line);animation:pop .35s both}
+ol.steps li:last-child{background:var(--acc);border-color:var(--acc);color:#fff}
+@keyframes pop{from{opacity:0;transform:translateY(4px)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:6px 6px;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:500;color:var(--mute)}
+:root{--acc:#0f766e}
+.inbox{list-style:none;margin:0;padding:0}
+.inbox li{padding:10px 12px;border-bottom:1px solid var(--line);cursor:pointer;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 10px;align-items:start}
+.inbox li:hover{background:var(--soft)}
+.inbox li.sel{background:var(--soft);box-shadow:inset 3px 0 0 var(--acc)}
+.inbox .ic{grid-row:span 2;width:30px;height:30px;border-radius:8px;display:grid;place-items:center;font-size:12px;font-weight:700;color:#fff}
+.ic.gm{background:#c5221f}.ic.dr{background:#1a73e8}.ic.up{background:#5b6576}
+.inbox b{font-size:15px;font-weight:600;overflow-wrap:anywhere}
+.inbox .meta{font-size:13px;color:var(--mute);grid-column:2;overflow-wrap:anywhere}
+.inbox .st{grid-row:span 2;align-self:center}
+.tag{font-style:normal;font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--soft);white-space:nowrap;display:inline-block}
+.tag.ready{background:#0f766e;color:#fff}.tag.posted{background:#065f46;color:#fff}.tag.review{background:#fde68a;color:#5c3b00}.tag.dup{background:#cfd6e0;color:#1d2733}.tag.skip{background:#3a3d42;color:#e9eaec}.tag.wait{background:var(--soft);color:var(--mute)}
+.paper{background:#fff;color:#1b1f24;border:1px solid var(--line);border-radius:6px;padding:16px;font:12.5px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre;overflow-x:auto;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.paper mark{background:#ccfbf1;color:inherit;border-radius:2px}
+.fname{font-size:13px;color:var(--mute);margin:12px 0 6px;display:flex;gap:6px;align-items:center}
+.fields{display:grid;grid-template-columns:9em minmax(0,1fr);gap:4px 10px;font-size:14px;margin:8px 0 0}
+.fields dt{color:var(--mute)}.fields dd{margin:0;overflow-wrap:anywhere}
+.checks{list-style:none;padding:0;margin:0;font-size:14px}
+.checks li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:4px;padding:4px 0;border-bottom:1px solid var(--line)}
+.checks li span.d{grid-column:2;font-size:12px;color:var(--mute)}
+.ok{color:#047857;font-weight:700}.bad{color:#b45309;font-weight:700}
+.decision{border-radius:10px;padding:12px;margin:12px 0;background:var(--soft);font-size:15px}
+.decision b{display:block;margin-bottom:2px}
+.tabs{display:flex;gap:6px;margin:14px 0 8px;flex-wrap:wrap}.tabs button{min-height:36px;padding:6px 12px;font-size:14px}.tabs button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+pre.code{background:#111214;color:#e9eaec;padding:12px;border-radius:8px;font-size:12.5px;white-space:pre;overflow-x:auto;max-height:320px;margin:0}
+.stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:0 0 14px}
+@media(max-width:700px){.stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.stats div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.stats b{display:block;font-size:24px;line-height:1.1}.stats span{font-size:13px;color:var(--mute)}
+.wide{margin-top:20px}
+.setrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:14px}
+.setrow input{font:inherit;width:7em;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);min-height:40px}
+textarea#own{width:100%;min-height:150px;font:13px/1.45 ui-monospace,Menlo,monospace;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--card);color:var(--ink)}
+.drop{border:2px dashed var(--line);border-radius:10px;padding:12px;font-size:14px;color:var(--mute);text-align:center;margin-top:8px}
+.drop.on{border-color:var(--acc);color:var(--ink)}
+tr.r-dup td,tr.r-skip td{color:var(--mute)}
+</style>
+</head>
+<body>
+<div class="top"><div class="wrap"><a class="brand" href="./"><i>I</i>AI Invoice Intake</a><nav class="links" aria-label="Other demos"><a href="https://deeloc206.github.io/ai-lead-triage/">AI Lead Triage</a><a href="https://deeloc206.github.io/whatsapp-ai-receptionist/">WhatsApp AI Receptionist</a><a class="gh" href="https://github.com/deeloc206/invoice-ai-intake">View code on GitHub</a></nav></div></div>
+<div class="wrap hero"><p class="eyebrow">AI automation · Accounts payable</p><h1>Supplier invoices from email and Drive, straight into Xero or QuickBooks</h1><p class="lede">The workflow reads every PDF that lands in the inbox or a Drive folder, pulls out the vendor, dates, lines and totals, checks the maths, catches duplicates and posts a draft bill. Anything odd waits for a person.</p><ol class="flow"><li><b>1</b>Invoice arrives by email or Drive</li><li><b>2</b>AI extracts fields and line items</li><li><b>3</b>Checks totals, tax and duplicates</li><li><b>4</b>Draft bill in Xero or QuickBooks, row in Sheets</li></ol><p class="try">Try it: process the sample inbox, open any document to see what was read and why it was posted or held, or drop in a PDF of your own.</p></div>
+<main class="wrap">
+<div class="stats" aria-live="polite"><div><b id="s-all">0</b><span>processed</span></div><div><b id="s-ready">0</b><span>posted as draft bills</span></div><div><b id="s-review">0</b><span>waiting for review</span></div><div><b id="s-dup">0</b><span>duplicates caught</span></div><div><b id="s-skip">0</b><span>not invoices</span></div></div>
+<div class="grid">
+  <div>
+    <div class="card" style="padding:0;overflow:hidden">
+      <div class="row" style="padding:12px 12px 0;margin:0;justify-content:space-between"><h2 style="margin:0">Incoming</h2><div class="row" style="margin:0"><button class="pri" id="run">Process inbox</button><button id="reset">Reset</button></div></div>
+      <p class="mute" style="padding:0 12px;font-size:14px;margin:4px 0 8px">Northwind Cafe Group: the accounts inbox and the Drive scans folder</p>
+      <ul class="inbox" id="inbox"></ul>
+    </div>
+    <div class="card wide">
+      <h3>Try your own invoice</h3>
+      <p class="mute" style="font-size:14px;margin:0 0 8px">Drop a PDF with selectable text, or paste the text of an invoice. It is read in your browser and nothing is uploaded.</p>
+      <textarea id="own" aria-label="Invoice text" placeholder="Acme Supplies Ltd&#10;Invoice No: 10293&#10;Date: 01/12/2026&#10;..."></textarea>
+      <label class="drop" id="drop">Drop a PDF here or <u>choose a file</u><input type="file" id="file" accept=".pdf,.txt,application/pdf,text/plain" hidden></label>
+      <div class="row"><button class="pri" id="own-go">Read and process</button><span class="mute" id="own-msg" style="font-size:14px"></span></div>
+    </div>
+  </div>
+  <div class="card" id="detail-card">
+    <div class="row" style="justify-content:space-between;margin:0;align-items:flex-start"><h2 id="d-title">Pick a document</h2><span id="d-tag"></span></div>
+    <div id="detail"><p class="mute">Process the inbox, then open any document to see what the AI read, which checks ran and what was sent to the accounting system.</p></div>
+  </div>
+</div>
+<div class="card wide">
+  <div class="row" style="justify-content:space-between;margin:0"><h2 style="margin:0">Invoice log · Google Sheets</h2><div class="setrow"><label for="limit">Approval limit, EUR</label><input id="limit" type="number" min="0" step="100" value="2000"><span class="mute">applies on the next run</span></div></div>
+  <p class="mute" style="font-size:14px;margin:4px 0 10px">Every document gets a row. The vendor and invoice number in this log are what the duplicate check looks up.</p>
+  <div class="scroll"><table><thead><tr><th>Logged</th><th>Source</th><th>Vendor</th><th>Invoice</th><th>Date</th><th>Total</th><th>Account</th><th>Status</th></tr></thead><tbody id="log"><tr><td colspan="8" class="mute">Empty</td></tr></tbody></table></div>
+</div>
+<div class="feat"><div><b>Reads any layout</b><p>English, French, Romanian or any other language, PDFs from email or scans in Drive. Scanned images go through OCR first.</p></div><div><b>Checks before it posts</b><p>Lines must add up, tax must match the rate, dates must make sense, and big bills wait for an approver.</p></div><div><b>No double payments</b><p>The vendor and invoice number are looked up in the log, so a resent invoice or a second scan is archived, not paid twice.</p></div><div><b>Stack</b><p>n8n, Gmail, Google Drive, Claude or OpenAI with a JSON schema, Xero or QuickBooks Online, Google Sheets, Slack or email for approvals.</p></div></div>
+</main>
+<footer><div class="wrap"><span>Demo project with sample data: the vendors and invoices are made up. In this static demo the fields are read by a built-in rules engine, so it works without API keys; the production version does the same step in n8n with Claude or OpenAI and a JSON schema. Exchange rates here are fixed demo values.</span><span>Built by Alexandr B.</span></div></footer>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,1110 @@
+{
+  "name": "AI invoice intake: email and Drive to Xero or QuickBooks",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "q": "has:attachment filename:pdf -label:invoice-processed"
+        },
+        "options": {
+          "downloadAttachments": true
+        }
+      },
+      "id": "5986b40e-1def-5b93-b944-893601b5d1c8",
+      "name": "New invoice email",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// One item per PDF attachment, with the email it came from.\nconst out = [];\nfor (const item of $input.all()) {\n  for (const bin of Object.values(item.binary || {})) {\n    if (bin.mimeType !== 'application/pdf' && !/\\.pdf$/i.test(bin.fileName || '')) continue;\n    out.push({\n      json: { source: 'Gmail', messageId: item.json.id, from: item.json.from?.value?.[0]?.address || '', subject: item.json.subject || '', fileName: bin.fileName || 'invoice.pdf' },\n      binary: { data: bin }\n    });\n  }\n}\nreturn out;"
+      },
+      "id": "9c58f7b0-8573-54b3-9814-048fe8c16c82",
+      "name": "Split PDF attachments",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "triggerOn": "specificFolder",
+        "folderToWatch": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.DRIVE_FOLDER_ID }}"
+        },
+        "event": "fileCreated",
+        "options": {}
+      },
+      "id": "ddb185fe-a547-542e-a9c7-425550f32981",
+      "name": "New file in Drive folder",
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        240
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "",
+          "name": "Google Drive"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.id }}"
+        },
+        "options": {}
+      },
+      "id": "eddf7144-d6cc-5e86-a667-95fe3d515086",
+      "name": "Download file",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        220,
+        240
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "",
+          "name": "Google Drive"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Same shape as the Gmail branch.\nreturn $input.all().map(item => ({\n  json: { source: 'Google Drive', messageId: '', from: 'Drive folder', subject: item.json.name, fileName: item.json.name, fileId: item.json.id },\n  binary: { data: item.binary.data }\n}));"
+      },
+      "id": "cf7a1cc4-789e-53ed-b228-5c9f741fd3f4",
+      "name": "Tag Drive file",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Builds one Claude request per PDF. Claude reads text PDFs and scans alike,\n// and must answer through the record_invoice tool, so the output always has the same fields.\nconst schema = {\n  type: 'object',\n  properties: {\n    is_invoice: { type: 'boolean', description: 'false for receipts of payment, statements, quotes, newsletters' },\n    vendor_name: { type: 'string' },\n    vendor_tax_id: { type: ['string', 'null'] },\n    invoice_number: { type: ['string', 'null'] },\n    invoice_date: { type: ['string', 'null'], description: 'YYYY-MM-DD' },\n    due_date: { type: ['string', 'null'], description: 'YYYY-MM-DD' },\n    currency: { type: ['string', 'null'], description: 'ISO 4217 code, e.g. EUR, USD, GBP, MDL' },\n    subtotal: { type: ['number', 'null'] },\n    tax_total: { type: ['number', 'null'] },\n    tax_rate_percent: { type: ['number', 'null'] },\n    total: { type: ['number', 'null'] },\n    line_items: { type: 'array', items: { type: 'object', properties: { description: { type: 'string' }, quantity: { type: ['number', 'null'] }, unit_price: { type: ['number', 'null'] }, amount: { type: 'number' } }, required: ['description', 'amount'] } }\n  },\n  required: ['is_invoice', 'vendor_name', 'invoice_number', 'invoice_date', 'currency', 'total', 'line_items']\n};\nconst items = $input.all(), out = [];\nfor (let i = 0; i < items.length; i++) {\n  const pdf = (await this.helpers.getBinaryDataBuffer(i, 'data')).toString('base64');\n  out.push({ json: { ...items[i].json, claudeRequest: {\n    model: $env.ANTHROPIC_MODEL,\n    max_tokens: 2000,\n    tools: [{ name: 'record_invoice', description: 'Record the fields of one supplier invoice exactly as printed. Use null for anything not on the document; never guess numbers.', input_schema: schema }],\n    tool_choice: { type: 'tool', name: 'record_invoice' },\n    messages: [{ role: 'user', content: [\n      { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdf } },\n      { type: 'text', text: `Read this document (file ${items[i].json.fileName}, received via ${items[i].json.source}). Our company is ${$env.COMPANY_NAME}, so the vendor is the other party. Amounts as plain numbers without currency signs.` }\n    ] }]\n  } } });\n}\nreturn out;"
+      },
+      "id": "3a91c0f4-548c-5197-b578-3dd87fad8ce7",
+      "name": "Build Claude request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.claudeRequest) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "ef069091-97b8-5190-9aba-c9a120b2dcb4",
+      "name": "Claude: read invoice",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        120
+      ],
+      "credentials": {
+        "anthropicApi": {
+          "id": "",
+          "name": "Anthropic"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.INVOICE_SHEET_ID }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "invoice_log"
+        },
+        "options": {}
+      },
+      "id": "f15ab8f6-7cac-5266-87be-c200847f05c8",
+      "name": "Read invoice log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1100,
+        120
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.INVOICE_SHEET_ID }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "accounts"
+        },
+        "options": {}
+      },
+      "id": "f4d48e79-151b-50d1-8f7b-dc3a9b6193ac",
+      "name": "Read account rules",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1320,
+        120
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Checks the maths, codes the expense account, looks for duplicates and decides what happens next.\nconst reqs = $('Build Claude request').all().map(i => i.json);\nconst answers = $('Claude: read invoice').all().map(i => i.json);\nconst log = $('Read invoice log').all().map(i => i.json).filter(r => r.key);\nconst rules = $('Read account rules').all().map(i => i.json).filter(r => r.code);\nconst limit = Number($env.APPROVAL_LIMIT || 2000), base = $env.BASE_CURRENCY || 'EUR';\nconst rates = JSON.parse($env.FX_RATES_JSON || '{}'); // e.g. {\"USD\":0.92,\"GBP\":1.17}; production can read live rates instead\nconst r2 = n => Math.round(n * 100) / 100, near = (a, b, tol = 0.02) => Math.abs(a - b) < tol;\nconst keyOf = (vendor, number) => String(vendor || '').toLowerCase().replace(/\\b(inc|ltd|llc|srl|sarl|sas|gmbh|sl)\\b\\.?/g, '').replace(/[^a-z0-9]/g, '') + '|' + String(number || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^0+/, '');\nconst seen = new Set(log.filter(r => !['Duplicate', 'Skipped', 'Rejected'].includes(r.status)).map(r => r.key));\nconst out = [];\nanswers.forEach((a, i) => {\n  const src = reqs[i];\n  const f = (a.content || []).find(c => c.type === 'tool_use')?.input || { is_invoice: false };\n  const row = { logged_at: new Date().toISOString(), source: src.source, file_name: src.fileName, message_id: src.messageId, vendor: f.vendor_name || '', vendor_tax_id: f.vendor_tax_id || '', invoice_number: f.invoice_number || '', invoice_date: f.invoice_date || '', due_date: f.due_date || '', currency: f.currency || '', subtotal: f.subtotal ?? '', tax: f.tax_total ?? '', total: f.total ?? '', total_base: '', account: '', status: '', reasons: '', key: '' };\n  if (!f.is_invoice || !f.invoice_number || f.total == null) {\n    out.push({ json: { status: 'Skipped', reasons: ['Not an invoice'], sheetRow: { ...row, status: 'Skipped', reasons: 'Not an invoice' } } });\n    return;\n  }\n  const reasons = [];\n  const lines = f.line_items || [];\n  if (!f.invoice_date) reasons.push('Invoice date missing');\n  if (lines.length && f.subtotal != null && !near(r2(lines.reduce((s, l) => s + (l.amount || 0), 0)), f.subtotal)) reasons.push('Line items do not add up to the subtotal');\n  if (f.subtotal != null && !near(r2(f.subtotal + (f.tax_total || 0)), f.total)) reasons.push('Subtotal + tax does not equal the total');\n  if (f.subtotal != null && f.tax_total != null && f.tax_rate_percent != null && !near(r2(f.subtotal * f.tax_rate_percent / 100), f.tax_total, 0.05)) reasons.push(`Tax is not ${f.tax_rate_percent}% of the subtotal`);\n  if (f.invoice_date && f.due_date && f.due_date < f.invoice_date) reasons.push('Due date is before the invoice date');\n  const totalBase = f.currency === base ? f.total : (rates[f.currency] ? r2(f.total * rates[f.currency]) : null);\n  if (totalBase == null) reasons.push(`No exchange rate for ${f.currency}`);\n  else if (totalBase > limit) reasons.push(`Over the approval limit of ${limit} ${base}`);\n  // expense account: the rule with the most keyword hits on vendor + line descriptions\n  const hay = (f.vendor_name + ' ' + lines.map(l => l.description).join(' ')).toLowerCase();\n  let acct = null, hits = 0;\n  for (const r of rules) { const h = String(r.keywords || '').split(',').map(k => k.trim().toLowerCase()).filter(k => k && hay.includes(k)).length; if (h > hits) { hits = h; acct = r; } }\n  if (!acct) reasons.push('No expense account matched');\n  const key = keyOf(f.vendor_name, f.invoice_number);\n  const dup = seen.has(key);\n  seen.add(key);\n  const status = dup ? 'Duplicate' : reasons.length ? 'Needs review' : 'Ready';\n  const code = acct ? String(acct.code) : String($env.SUSPENSE_ACCOUNT || '6999');\n  const billLines = lines.length ? lines : [{ description: 'Invoice ' + f.invoice_number, quantity: 1, unit_price: f.subtotal ?? f.total, amount: f.subtotal ?? f.total }];\n  const xeroBill = { Type: 'ACCPAY', Contact: { Name: f.vendor_name }, InvoiceNumber: f.invoice_number, Date: f.invoice_date, DueDate: f.due_date || undefined, CurrencyCode: f.currency, LineAmountTypes: 'Exclusive', Status: 'DRAFT',\n    LineItems: billLines.map(l => ({ Description: l.description, Quantity: l.quantity ?? 1, UnitAmount: l.unit_price ?? l.amount, AccountCode: code })) };\n  const qboBill = { DocNumber: f.invoice_number, TxnDate: f.invoice_date, DueDate: f.due_date || undefined, CurrencyRef: { value: f.currency },\n    Line: billLines.map(l => ({ DetailType: 'AccountBasedExpenseLineDetail', Amount: l.amount, Description: l.description, AccountBasedExpenseLineDetail: { AccountRef: { value: String(acct?.qbo_account_id || '') } } })) };\n  out.push({ json: { status, reasons: dup ? ['Already in the invoice log'] : reasons, invoice: f, account: acct, xeroBill, qboBill,\n    sheetRow: { ...row, total_base: totalBase ?? '', account: code, status, reasons: (dup ? ['Already in the invoice log'] : reasons).join('; '), key } } });\n});\nreturn out;"
+      },
+      "id": "102126cd-6c54-5789-90df-0cfa28acd393",
+      "name": "Validate and code",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "Ready",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Ready"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "Needs review",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Needs review"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "Duplicate",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Duplicate"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "Skipped",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Skipped"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "4eea683e-9d40-5c85-90a2-ee14bf9b1e1d",
+      "name": "Route by status",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1760,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendAndWait",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.SLACK_APPROVALS_CHANNEL }}"
+        },
+        "message": "=Invoice needs a look: {{ $json.invoice.vendor_name }} {{ $json.invoice.invoice_number }}, {{ $json.invoice.total }} {{ $json.invoice.currency }}, due {{ $json.invoice.due_date || 'n/a' }}.\nWhy: {{ $json.reasons.join('; ') }}\nFile: {{ $json.sheetRow.file_name }} from {{ $json.sheetRow.source }}",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double",
+            "approveLabel": "Approve and post",
+            "disapproveLabel": "Reject"
+          }
+        },
+        "options": {}
+      },
+      "id": "4ff0a3ef-dbc2-57cf-8eb4-d58183331a00",
+      "name": "Ask approver in Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        1980,
+        220
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "",
+          "name": "Slack"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Puts the invoice back together with the approver's answer from Slack.\nconst inv = $('Route by status').item.json;\nconst approved = $json.data?.approved === true;\nreturn { json: { ...inv, status: approved ? 'Ready' : 'Rejected', reasons: approved ? ['Approved in Slack'] : ['Rejected in Slack'] } };"
+      },
+      "id": "3aabdde4-4e8a-565f-a2b3-b1297ddfbcbf",
+      "name": "Keep invoice + decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2200,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "Ready",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "45b9ba18-5b7c-56a7-bee9-f93c42180be8",
+      "name": "Approved or ready",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2420,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $env.ACCOUNTING }}",
+              "rightValue": "xero",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c8f596c9-271d-54ba-8666-8064a67b15dc",
+      "name": "Xero or QuickBooks?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2640,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.xero.com/api.xro/2.0/Invoices",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "xeroOAuth2Api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Xero-tenant-id",
+              "value": "={{ $env.XERO_TENANT_ID }}"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ Invoices: [$json.xeroBill] }) }}",
+        "options": {}
+      },
+      "id": "deeaa60b-62b6-5235-8903-d542d719c71f",
+      "name": "Xero: create draft bill",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2860,
+        40
+      ],
+      "credentials": {
+        "xeroOAuth2Api": {
+          "id": "",
+          "name": "Xero"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://quickbooks.api.intuit.com/v3/company/{{ $env.QBO_REALM_ID }}/query",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "quickBooksOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "query",
+              "value": "=select Id from Vendor where DisplayName = '{{ $json.invoice.vendor_name.replace(/'/g, \"\\\\'\") }}'"
+            },
+            {
+              "name": "minorversion",
+              "value": "75"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "1b900492-f3f7-5812-adfa-d1cc32450feb",
+      "name": "QuickBooks: find vendor",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2860,
+        220
+      ],
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "",
+          "name": "QuickBooks Online"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// QuickBooks needs the vendor's id. If the vendor is not in QuickBooks yet, the bill goes to review.\nconst v = $json.QueryResponse?.Vendor?.[0];\nconst inv = $('Approved or ready').item.json;\nif (!v) return { json: { ...inv, status: 'Needs review', reasons: ['Vendor not found in QuickBooks'], qboReady: false } };\nreturn { json: { ...inv, qboReady: true, qboBill: { ...inv.qboBill, VendorRef: { value: v.Id } } } };"
+      },
+      "id": "06bfa1a3-4bd2-57ff-a4b1-f2cd1671b994",
+      "name": "Build QuickBooks bill",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3080,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.qboReady }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "7188b779-3238-5000-a999-eaa1ed89e5e7",
+      "name": "Vendor found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3300,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://quickbooks.api.intuit.com/v3/company/{{ $env.QBO_REALM_ID }}/bill?minorversion=75",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "quickBooksOAuth2Api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.qboBill) }}",
+        "options": {}
+      },
+      "id": "382ffd0b-2ea3-5ee2-9385-aaac8c851afb",
+      "name": "QuickBooks: create bill",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3520,
+        160
+      ],
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "",
+          "name": "QuickBooks Online"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ JSON.stringify({ ...$('Validate and code').item.json.sheetRow, status: 'Posted', reasons: $('Validate and code').item.json.sheetRow.reasons }) }}",
+        "options": {}
+      },
+      "id": "c12de1f3-f0f3-5a31-bfcc-126a885e700d",
+      "name": "Row: posted",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3740,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ JSON.stringify({ ...$('Validate and code').item.json.sheetRow, status: 'Rejected', reasons: 'Rejected in Slack' }) }}",
+        "options": {}
+      },
+      "id": "dfe7b76d-ec77-5527-be1a-71504d3fab3d",
+      "name": "Row: rejected",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2640,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ JSON.stringify({ ...$('Validate and code').item.json.sheetRow, status: 'Needs review', reasons: 'Vendor not found in QuickBooks' }) }}",
+        "options": {}
+      },
+      "id": "72655d40-2d8a-5236-9897-728c52d648e1",
+      "name": "Row: needs a person",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3520,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ JSON.stringify($json.sheetRow) }}",
+        "options": {}
+      },
+      "id": "8c322904-c507-55bf-b0b5-a5d894ae3102",
+      "name": "Row as is",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1980,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.INVOICE_SHEET_ID }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "invoice_log"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      },
+      "id": "f0a150d6-b2ab-5556-8f1c-aedf3c7248c4",
+      "name": "Append to invoice log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        3960,
+        200
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.source }}",
+              "rightValue": "Gmail",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "107a6b64-dd42-5039-8492-0ae9d44b758c",
+      "name": "From Gmail?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4180,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "addLabels",
+        "messageId": "={{ $json.message_id }}",
+        "labelIds": "={{ [$env.GMAIL_PROCESSED_LABEL_ID] }}"
+      },
+      "id": "b18c08a3-62b9-56ac-8c52-398f9e1a464c",
+      "name": "Label email processed",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        4400,
+        180
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "New invoice email": {
+      "main": [
+        [
+          {
+            "node": "Split PDF attachments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split PDF attachments": {
+      "main": [
+        [
+          {
+            "node": "Build Claude request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New file in Drive folder": {
+      "main": [
+        [
+          {
+            "node": "Download file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download file": {
+      "main": [
+        [
+          {
+            "node": "Tag Drive file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tag Drive file": {
+      "main": [
+        [
+          {
+            "node": "Build Claude request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Claude request": {
+      "main": [
+        [
+          {
+            "node": "Claude: read invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude: read invoice": {
+      "main": [
+        [
+          {
+            "node": "Read invoice log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read invoice log": {
+      "main": [
+        [
+          {
+            "node": "Read account rules",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read account rules": {
+      "main": [
+        [
+          {
+            "node": "Validate and code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate and code": {
+      "main": [
+        [
+          {
+            "node": "Route by status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by status": {
+      "main": [
+        [
+          {
+            "node": "Approved or ready",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ask approver in Slack",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Row as is",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Row as is",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask approver in Slack": {
+      "main": [
+        [
+          {
+            "node": "Keep invoice + decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep invoice + decision": {
+      "main": [
+        [
+          {
+            "node": "Approved or ready",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved or ready": {
+      "main": [
+        [
+          {
+            "node": "Xero or QuickBooks?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Row: rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Xero or QuickBooks?": {
+      "main": [
+        [
+          {
+            "node": "Xero: create draft bill",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "QuickBooks: find vendor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Xero: create draft bill": {
+      "main": [
+        [
+          {
+            "node": "Row: posted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QuickBooks: find vendor": {
+      "main": [
+        [
+          {
+            "node": "Build QuickBooks bill",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build QuickBooks bill": {
+      "main": [
+        [
+          {
+            "node": "Vendor found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vendor found?": {
+      "main": [
+        [
+          {
+            "node": "QuickBooks: create bill",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Row: needs a person",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QuickBooks: create bill": {
+      "main": [
+        [
+          {
+            "node": "Row: posted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Row: posted": {
+      "main": [
+        [
+          {
+            "node": "Append to invoice log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Row: rejected": {
+      "main": [
+        [
+          {
+            "node": "Append to invoice log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Row: needs a person": {
+      "main": [
+        [
+          {
+            "node": "Append to invoice log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Row as is": {
+      "main": [
+        [
+          {
+            "node": "Append to invoice log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to invoice log": {
+      "main": [
+        [
+          {
+            "node": "From Gmail?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "From Gmail?": {
+      "main": [
+        [
+          {
+            "node": "Label email processed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}
