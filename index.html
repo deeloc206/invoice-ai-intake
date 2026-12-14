@@ -96,10 +96,11 @@ textarea#own{width:100%;min-height:150px;font:13px/1.45 ui-monospace,Menlo,monos
 .drop.on{border-color:var(--acc);color:var(--ink)}
 tr.r-dup td,tr.r-skip td{color:var(--mute)}
 </style>
+<link rel="stylesheet" href="guide.css">
 </head>
 <body>
 <div class="top"><div class="wrap"><a class="brand" href="./"><i>I</i>AI Invoice Intake</a><nav class="links" aria-label="Other demos"><a href="https://deeloc206.github.io/ai-lead-triage/">AI Lead Triage</a><a href="https://deeloc206.github.io/whatsapp-ai-receptionist/">WhatsApp AI Receptionist</a><a class="gh" href="https://github.com/deeloc206/invoice-ai-intake">View code on GitHub</a></nav></div></div>
-<div class="wrap hero"><p class="eyebrow">AI automation · Accounts payable</p><h1>Supplier invoices from email and Drive, straight into Xero or QuickBooks</h1><p class="lede">The workflow reads every PDF that lands in the inbox or a Drive folder, pulls out the vendor, dates, lines and totals, checks the maths, catches duplicates and posts a draft bill. Anything odd waits for a person.</p><ol class="flow"><li><b>1</b>Invoice arrives by email or Drive</li><li><b>2</b>AI extracts fields and line items</li><li><b>3</b>Checks totals, tax and duplicates</li><li><b>4</b>Draft bill in Xero or QuickBooks, row in Sheets</li></ol><p class="try">Try it: process the sample inbox, open any document to see what was read and why it was posted or held, or drop in a PDF of your own.</p></div>
+<div class="wrap hero"><p class="eyebrow">AI automation · Accounts payable</p><h1>Supplier invoices from email and Drive, straight into Xero or QuickBooks</h1><p class="lede">Supplier invoices that arrive by email or are scanned into Google Drive are entered into Xero or QuickBooks for you. The same invoice is never entered twice, and anything unusual waits for a person to approve.</p><p class="for"><b>For:</b> bookkeepers, accounting firms, restaurants, agencies and any business with many supplier bills</p><ol class="flow"><li><b>1</b>Invoice arrives by email or Drive</li><li><b>2</b>AI extracts fields and line items</li><li><b>3</b>Checks totals, tax and duplicates</li><li><b>4</b>Draft bill in Xero or QuickBooks, row in Sheets</li></ol><section class="guide" id="guide" aria-label="Guided demo"></section></div>
 <main class="wrap">
 <div class="stats" aria-live="polite"><div><b id="s-all">0</b><span>processed</span></div><div><b id="s-ready">0</b><span>posted as draft bills</span></div><div><b id="s-review">0</b><span>waiting for review</span></div><div><b id="s-dup">0</b><span>duplicates caught</span></div><div><b id="s-skip">0</b><span>not invoices</span></div></div>
 <div class="grid">
@@ -127,10 +128,27 @@ tr.r-dup td,tr.r-skip td{color:var(--mute)}
   <p class="mute" style="font-size:14px;margin:4px 0 10px">Every document gets a row. The vendor and invoice number in this log are what the duplicate check looks up.</p>
   <div class="scroll"><table><thead><tr><th>Logged</th><th>Source</th><th>Vendor</th><th>Invoice</th><th>Date</th><th>Total</th><th>Account</th><th>Status</th></tr></thead><tbody id="log"><tr><td colspan="8" class="mute">Empty</td></tr></tbody></table></div>
 </div>
+<section class="ba" aria-label="Before and after"><div class="before"><p class="sec-h">Today</p><h2>Without it</h2><ul><li>Someone opens every email and types the invoice in by hand</li><li>The same invoice gets entered twice from a reminder or a second scan</li><li>Mistakes in totals are found only at month end</li></ul></div><div class="after"><p class="sec-h">With this automation</p><h2>With it</h2><ul><li>Invoices are read and entered as draft bills automatically</li><li>Duplicates are caught before anything is paid</li><li>Wrong totals and big bills wait for a person, with the reason</li></ul></div></section>
+<section class="how"><p class="sec-h">Setup</p><h2>How it would work at your company</h2><p>The same workflow runs on your own inbox and accounting system.</p><ol><li><b><i>1</i>Your inbox</b><span>Connect the email address and the Drive folder where invoices arrive.</span></li><li><b><i>2</i>Your accounts</b><span>Connect Xero or QuickBooks and list in a simple sheet which expense account each kind of cost goes to.</span></li><li><b><i>3</i>Your limits</b><span>Set the amount above which a person must approve, and who approves, in Slack or by email.</span></li><li><b><i>4</i>Test and go live</b><span>We run last month's invoices through it and compare with what was booked. Bills are created as drafts, so your bookkeeper stays in control.</span></li></ol><p class="need"><b>You will need:</b> the invoice inbox, Xero or QuickBooks Online, Google Sheets, Slack or email for approvals, and an AI account (Claude or OpenAI).</p></section>
 <div class="feat"><div><b>Reads any layout</b><p>English, French, Romanian or any other language, PDFs from email or scans in Drive. Scanned images go through OCR first.</p></div><div><b>Checks before it posts</b><p>Lines must add up, tax must match the rate, dates must make sense, and big bills wait for an approver.</p></div><div><b>No double payments</b><p>The vendor and invoice number are looked up in the log, so a resent invoice or a second scan is archived, not paid twice.</p></div><div><b>Stack</b><p>n8n, Gmail, Google Drive, Claude or OpenAI with a JSON schema, Xero or QuickBooks Online, Google Sheets, Slack or email for approvals.</p></div></div>
 </main>
 <footer><div class="wrap"><span>Demo project with sample data: the vendors and invoices are made up. In this static demo the fields are read by a built-in rules engine, so it works without API keys; the production version does the same step in n8n with Claude or OpenAI and a JSON schema. Exchange rates here are fixed demo values.</span><span>Built by Alexandr B.</span></div></footer>
 <script src="engine.js"></script>
 <script src="app.js"></script>
+<script>
+window.GUIDE = {
+ intro: "Watch 8 documents get processed, then see a duplicate, a wrong total and a big bill handled.",
+ end: "That is the whole flow. Now paste an invoice of your own, or drop in a PDF.",
+ yours: "#own",
+ reset: async h => { h.click('#reset'); },
+ steps: [
+  { title: "8 documents arrive", doing: "Reading invoices\u2026", run: async h => { h.click('#run'); await h.until(() => !document.querySelector('#run').disabled); }, show: () => document.querySelector('#s-all').parentElement.parentElement, note: "3 invoices were posted as draft bills, 2 duplicates were caught, 2 were held for a person and 1 newsletter was skipped." },
+  { title: "A reminder repeats an invoice", doing: "Opening\u2026", run: async h => { h.click('#inbox li[data-id="3"]'); await h.sleep(300); }, show: '#detail-card', note: "The reminder carried the same invoice again. It was caught as a duplicate, so it won't be paid twice." },
+  { title: "A total that does not add up", doing: "Opening\u2026", run: async h => { h.click('#inbox li[data-id="4"]'); await h.sleep(300); }, show: '#detail-card', note: "Lines plus tax do not match the total, so the bill is held with the reason instead of being posted." },
+  { title: "A big bill needs approval", doing: "Approving\u2026", run: async h => { h.click('#inbox li[data-id="5"]'); await h.sleep(1400); h.click('#detail [data-act="approve"]'); await h.sleep(300); }, show: ['#detail-card', '#log'], note: "Bills over the approval limit wait for a person. One click on Approve posts it as a draft bill and updates the log." }
+ ]
+};
+</script>
+<script src="guide.js"></script>
 </body>
 </html>

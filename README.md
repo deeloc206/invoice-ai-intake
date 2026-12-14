@@ -2,7 +2,7 @@
 
 Supplier invoices that arrive by email or land in a Google Drive folder are read by AI, checked, and posted to Xero or QuickBooks Online as draft bills. Duplicates are caught, and anything unusual waits for a person to approve in Slack.
 
-**Live demo:** https://deeloc206.github.io/invoice-ai-intake/ (process the sample inbox, or drop in a PDF of your own)
+**Live demo:** https://deeloc206.github.io/invoice-ai-intake/ (press **▶ Play the demo** for a 30-second walkthrough, then try it yourself)
 
 > Demo project with sample data (a fictional cafe group and made-up vendors). The live demo reads invoices with an in-browser rules engine, so it works without API keys and nothing leaves your browser. In production the reading step is done by Claude with a fixed JSON schema in the n8n workflow in `n8n/`.
 
@@ -43,7 +43,7 @@ n8n · Gmail · Google Drive · Claude (PDF input, tool use for structured outpu
 ## Repository
 | Path | What |
 |---|---|
-| `index.html`, `app.js`, `engine.js` | Live demo page (static, GitHub Pages) |
+| `index.html`, `app.js`, `engine.js`, `guide.js`, `guide.css` | Live demo page with the guided walkthrough (static, GitHub Pages) |
 | `samples/` | Two sample invoice PDFs to drop into the demo (one has a wrong total on purpose) |
 | `n8n/invoice-intake.json` | The workflow (27 nodes) |
 | `n8n/invoice-log-template.csv` | Columns for the `invoice_log` tab |
